@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>In testing EDMC‑Lite (Browser Journal Viewer)</title>
+<style>
+  body { font-family: Arial, sans-serif; background:#0b0f1a; color:#e5e5e5; margin:0; padding:0; }
+  header { background:#11182b; padding:1rem 1.5rem; border-bottom:1px solid #1f2937; }
+  h1 { margin:0; font-size:1.4rem; color:#ff8c3a; }
+  main { padding:1.5rem; max-width:1200px; margin:auto; }
+  .card { background:#11182b; border:1px solid #1f2937; border-radius:8px; padding:1rem 1.25rem; margin-bottom:1rem; }
+  .card h2 { margin-top:0; font-size:1rem; color:#9ca3af; text-transform:uppercase; }
+  table { width:100%; border-collapse:collapse; font-size:0.85rem; }
+  th, td { padding:0.35rem; border-bottom:1px solid #1f2937; }
+  th { color:#9ca3af; text-align:left; }
+  tr:nth-child(even) td { background:#0d1322; }
+  .filebox { border:1px dashed #4b5563; padding:1rem; text-align:center; border-radius:8px; cursor:pointer; }
+  .muted { color:#9ca3af; font-size:0.85rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>EDMC‑Lite (Browser Edition)</h1>
+  <div class="muted">Reads Elite Dangerous Journal files locally — no upload</div>
+</header>
+
+<main>
+
+<div class="card">
+  <h2>Load Journal Files</h2>
+  <label class="filebox">
+    <input type="file" id="files" multiple accept=".log,.txt,.json" style="display:none">
+    <strong>Click to select Journal files</strong><br>
+    <span class="muted">Found in %USERPROFILE%/Saved Games/Frontier Developments/Elite Dangerous</span>
+  </label>
+  <div id="fileInfo" class="muted" style="margin-top:0.5rem;"></div>
+</div>
+
+<div class="card">
+  <h2>Commander Info</h2>
+  <div id="cmdrInfo">No data yet.</div>
+</div>
+
+<div class="card">
+  <h2>Last Known Location</h2>
+  <div id="locationInfo">No data yet.</div>
+</div>
+
+<div class="card">
+  <h2>Jump History</h2>
+  <table id="jumpTable">
+    <thead><tr><th>System</th><th>Star Class</th><th>Date</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Docked Stations</h2>
+  <table id="dockTable">
+    <thead><tr><th>Station</th><th>System</th><th>Date</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Scans (Bodies)</h2>
+  <table id="scanTable">
+    <thead><tr><th>Body</th><th>Type</th><th>System</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Market Data</h2>
+  <table id="marketTable">
+    <thead>
+      <tr>
+        <th>Commodity</th>
+        <th>Buy</th>
+        <th>Sell</th>
+        <th>Demand</th>
+        <th>Supply</th>
+        <th>Station</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+</main>
+
+<script>
+document.querySelector(".filebox").onclick = () => {
+  document.getElementById("files").click();
+};
+
+document.getElementById("files").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  document.getElementById("fileInfo").textContent = files.length + " file(s) loaded.";
+
+  let jumps = [];
+  let docks = [];
+  let scans = [];
+  let markets = [];
+  let cmdr = null;
+  let lastLocation = null;
+
+  for (const file of files) {
+    const text = await file.text();
+    const lines = text.split("\n");
+
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      let event;
+      try { event = JSON.parse(line); } catch { continue; }
+
+      switch (event.event) {
+
+        case "Commander":
+          cmdr = event.Name;
+          break;
+
+        case "Location":
+          lastLocation = event;
+          break;
+
+        case "FSDJump":
+          jumps.push({
+            system: event.StarSystem,
+            starClass: event.StarClass,
+            date: event.timestamp
+          });
+          break;
+
+        case "Docked":
+          docks.push({
+            station: event.StationName,
+            system: event.StarSystem,
+            date: event.timestamp
+          });
+          break;
+
+        case "Scan":
+          scans.push({
+            body: event.BodyName,
+            type: event.StarType || event.PlanetClass || "Unknown",
+            system: event.StarSystem || "Unknown"
+          });
+          break;
+
+        case "Market":
+          if (event.Items) {
+            event.Items.forEach(item => {
+              markets.push({
+                name: item.Name_Localised || item.Name,
+                buy: item.BuyPrice,
+                sell: item.SellPrice,
+                demand: item.Demand,
+                supply: item.Stock,
+                station: event.StationName
+              });
+            });
+          }
+          break;
+
+        case "MarketBuy":
+        case "MarketSell":
+          markets.push({
+            name: event.Type_Localised || event.Type,
+            buy: event.BuyPrice || "-",
+            sell: event.SellPrice || "-",
+            demand: "-",
+            supply: "-",
+            station: event.StationName || "Unknown"
+          });
+          break;
+      }
+    }
+  }
+
+  // Update UI
+  document.getElementById("cmdrInfo").textContent = cmdr || "Unknown";
+  document.getElementById("locationInfo").textContent =
+    lastLocation ? `${lastLocation.StarSystem} (${lastLocation.Body})` : "Unknown";
+
+  const fill = (id, rows, cols) => {
+    const tbody = document.querySelector(id + " tbody");
+    tbody.innerHTML = "";
+    rows.forEach(r => {
+      const tr = document.createElement("tr");
+      cols.forEach(c => {
+        const td = document.createElement("td");
+        td.textContent = r[c] ?? "";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  };
+
+  fill("#jumpTable", jumps, ["system", "starClass", "date"]);
+  fill("#dockTable", docks, ["station", "system", "date"]);
+  fill("#scanTable", scans, ["body", "type", "system"]);
+  fill("#marketTable", markets, ["name", "buy", "sell", "demand", "supply", "station"]);
+});
+</script>
+
+</body>
+</html>
